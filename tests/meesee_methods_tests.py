@@ -1,3 +1,4 @@
+import json
 import unittest
 from meesee import Meesee, config
 import redis
@@ -22,6 +23,13 @@ def foobar(item, worker_id):
     redis_client.set(key, item)
 
 
+@box.worker_producer(output_queue="collected_results")
+def process_for_collector(item, worker_id):
+    data = json.loads(item)
+    data["processed"] = True
+    return [data]
+
+
 class TestMeesee(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -37,7 +45,11 @@ class TestMeesee(unittest.TestCase):
     def clean_up_redis(self):
         patterns = [
             "test1:result_test:foo:*",
-            "test1:result_test:foobar:*"
+            "test1:result_test:foobar:*",
+            "test1:collected_results",
+            "test1:custom_collect_queue",
+            "test1:default_name_queue",
+            "test1:process_for_collector",
         ]
         for pattern in patterns:
             for key in self.redis_client.scan_iter(pattern):
@@ -82,6 +94,62 @@ class TestMeesee(unittest.TestCase):
 
         self.assertEqual(sorted(foo_results), sorted([f"foo_processed_{item}" for item in expected]))
         self.assertEqual(sorted(foobar_results), sorted([f"foo_processed_{item}" for item in expected]))
+
+    def test_collector_end_to_end_pipeline_and_until_override(self):
+        items = [{"name": f"name{i}"} for i in range(6)]
+
+        @self.box.produce()
+        def produce_to_process_for_collector(data):
+            return data
+
+        @self.box.collector(wait=1, until=4)
+        def collected_results(batch):
+            return batch
+
+        produce_to_process_for_collector(items)
+        self.box.push_button(workers=6, wait=2)
+
+        first_batch = collected_results()
+        self.assertEqual(len(first_batch), 4)
+        self.assertTrue(all(isinstance(i, dict) and i.get("processed") is True for i in first_batch))
+
+        second_batch = collected_results(until=100, wait=1)
+        self.assertEqual(len(second_batch), 2)
+
+        empty_batch = collected_results(wait=1)
+        self.assertEqual(empty_batch, [])
+
+        all_names = sorted(i["name"] for i in first_batch + second_batch)
+        self.assertEqual(all_names, sorted(i["name"] for i in items))
+
+    def test_collector_types_and_custom_queue(self):
+        @self.box.produce(queue="custom_collect_queue")
+        def produce_mixed():
+            return [
+                "plain_string",
+                "{malformed_json",
+                {"a": 1},
+                [1, 2, 3],
+            ]
+
+        @self.box.collector(wait=1, queue="custom_collect_queue")
+        def collect_mixed(batch, prefix="ok"):
+            return prefix, batch
+
+        produce_mixed()
+        prefix, collected = collect_mixed(prefix="done")
+
+        self.assertEqual(prefix, "done")
+        self.assertEqual(
+            collected,
+            [
+                "plain_string",
+                "{malformed_json",
+                {"a": 1},
+                [1, 2, 3],
+            ],
+        )
+        self.assertEqual(collect_mixed.__name__, "collect_mixed")
 
 
 if __name__ == '__main__':
