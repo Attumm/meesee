@@ -4,7 +4,9 @@ __pycache__/*
 build
 dist
 .tox
+.venv*
 
 .coverage
 .coverage.*
+htmlcov
 *.*.sw*
