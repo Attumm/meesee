@@ -41,6 +41,7 @@ def append_worker_id(item, worker_id, key, r):
 def incr_and_append_worker_id(item, worker_id, key, r):
     key_amount = 'test:amount'
     key_worker_id = 'test:workerids'
+    time.sleep(0.005)
     increment_by_one(item, worker_id, key_amount, r)
     append_worker_id(item, worker_id, key_worker_id, r)
 
