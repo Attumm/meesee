@@ -1,0 +1,70 @@
+name: Build and Upload to PyPI
+
+on:
+  push:
+    tags:
+      - 'v*'
+  pull_request:
+    branches: [ main, 'v*-pre-release' ]
+
+jobs:
+
+  build-and-test:
+    services:
+      redis:
+        image: redis
+        ports:
+          - 6379:6379
+
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@v4
+
+    - name: Set up uv with Python
+      uses: astral-sh/setup-uv@v7
+      with:
+        version: "0.13.0"
+        python-version: '3.12'
+        activate-environment: true
+
+    - name: Install dependencies
+      run: |
+        uv sync --locked --extra dev --extra build
+
+    - name: Run quality checks and unit tests
+      run: |
+        python -m pycodestyle --ignore=E501 meesee.py examples tests
+        python -m pyflakes meesee.py examples tests
+        source scripts/lib/checks.sh && check_complexity meesee.py examples/*.py tests/*.py
+        python -m unittest discover tests/ -p "*test*.py"
+
+    - name: Build package
+      run: uv build
+
+    - name: Verify built package metadata
+      run: twine check dist/*
+
+    - name: Store distribution packages
+      uses: actions/upload-artifact@v4
+      with:
+        name: python-package-distributions
+        path: dist/
+        retention-days: 1
+
+  publish-to-pypi:
+    needs: [build-and-test]
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      id-token: write
+
+    steps:
+    - name: Download all the dists
+      uses: actions/download-artifact@v4
+      with:
+        name: python-package-distributions
+        path: dist/
+    - name: Publish to PyPI
+      uses: pypa/gh-action-pypi-publish@release/v1
+      with:
+        password: ${{ secrets.PYPI_API_TOKEN }}
