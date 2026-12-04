@@ -176,6 +176,17 @@ box.push_button(workers=5, wait=1)
 
 This will start 5 worker processes, each listening to the queue specified in the worker function.
 
+To gather processed results back from an output queue into your main process, use `@box.collector()`:
+
+```python
+@box.collector(wait=1, until=5)
+def foobar(items):
+    return items
+
+batch = foobar()            # collects up to 5 items (or until 1s timeout)
+remaining = foobar(until=100)  # override `until` or `wait` per call
+```
+
 ### Prerequisites
 
 #### Redis instance
