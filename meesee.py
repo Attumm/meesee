@@ -219,6 +219,47 @@ class Meesee:
             return func
         return decorator
 
+    def collector(self, wait=10, until=float('inf'), queue=None):
+        """
+        Collect items from a queue up to `until` items or until `wait` seconds elapse with an empty queue.
+
+        Both `wait` and `until` can be overridden per call via keyword arguments.
+        JSON-encoded dicts and lists produced by Meesee are automatically decoded.
+        """
+        def decorator(func):
+            @wraps(func)
+            def wrapper(*args, **kwargs):
+                call_wait = kwargs.pop("wait", None)
+                call_until = kwargs.pop("until", None)
+                timeout = call_wait if call_wait is not None else wait
+                limit = call_until if call_until is not None else until
+
+                collector_config = {
+                    "key": queue if queue is not None else self.parse_func_name(func),
+                    "namespace": self.namespace,
+                    "timeout": timeout,
+                    "redis_config": self.redis_config,
+                }
+                r = RedisQueue(**collector_config)
+                results = []
+                if limit > 0:
+                    for _, raw_item in r:
+                        item = raw_item.decode('utf-8')
+                        if item[:1] in ('{', '['):
+                            try:
+                                parsed = json.loads(item)
+                                if isinstance(parsed, (dict, list)):
+                                    item = parsed
+                            except ValueError:
+                                pass
+
+                        results.append(item)
+                        if len(results) >= limit:
+                            break
+                return func(results, *args, **kwargs)
+            return wrapper
+        return decorator
+
     def start_workers(self, workers=10, config=config):
         n_workers = len(self._worker_funcs)
         if n_workers == 0:
