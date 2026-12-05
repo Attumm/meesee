@@ -25,6 +25,18 @@ Meesee was specifically developed to address the following critical challenges i
 6. **Simplicity in Complexity**: Providing an intuitive interface to minimize the learning curve, acknowledging that distributed computing is challenging enough on its own
 
 
+## How It Works
+
+Rather than running user-space heartbeats, gossip queues, or visibility-timeout sweepers, Meesee's core (`startapp`, `run_worker`, and `RedisQueue`) delegates process isolation to the OS kernel and queue coordination directly to Redis Lists:
+
+1. **One-Shot Process Pool (Zero IPC on Task Path)**: `startapp` uses `multiprocessing.Pool` once at startup to spawn long-lived worker processes (bypassing the GIL), then each worker speaks directly to Redis over its own TCP connection—no task payloads or return values cross Python IPC pipes.
+2. **Blocking Pull-on-Demand (`BLPOP`, `Prefetch = 1`)**: Idle workers block on `BLPOP` in the OS kernel (`0%` idle CPU, zero polling). Because no worker prefetches a second task before finishing its current one, a slow task on one worker never blocks fast tasks behind it.
+3. **Single-List Storage (Zero Metadata Bloat)**: Producers push (`RPUSH`) and workers pop (`BLPOP`) directly on a single Redis list (`<namespace>:<key>`) with no per-task state hashes or registries; once drained, the list occupies `0` bytes in Redis, and producers can enqueue freely while workers are offline during deployments.
+4. **Head-of-Line Signal Rescue**: While a task executes, the worker holds the item locally and clears that reference the instant the function returns. If interrupted mid-task by `SIGINT` or `SystemExit`, the worker pushes only that in-flight item back to the **front** of the queue (`LPUSH` via `first_inline_send`) before exiting.
+5. **Self-Healing Stateful Workers (`init_kwargs` & `on_failure_func`)**: Passing uninstantiated classes in `func_kwargs` with constructor arguments in `init_kwargs` creates isolated per-process clients (such as database or HTTP connections) *inside* each worker. On any unhandled runtime exception in long-lived mode (`timeout=None`), the worker runs `on_failure_func` (if configured), throttles for `0.1s`, and rebuilds fresh `init_kwargs` instances and a fresh `RedisQueue` connection—while invalid constructor signatures fail fast (`InitFail`).
+6. **Configurable Queue Backpressure (`maxsize`)**: `RedisQueue` supports bounded ring-buffer protection (`send` drops the oldest item via `LPOP` when at `maxsize`), lossless producer backpressure (`send_wait` waits until queue length drops below `maxsize`), or unbounded queuing (`maxsize=None` / `send_unsafe`).
+
+
 ## Examples
 How to [Examples](https://github.com/Attumm/meesee/tree/main/examples).
 
