@@ -1,7 +1,8 @@
-import argparse
 import csv
 import os
 import sys
+
+from settipy import settipy
 
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 if REPO_ROOT not in sys.path:
@@ -10,15 +11,8 @@ if REPO_ROOT not in sys.path:
 from meesee import Meesee  # noqa: E402
 
 
-def get_redis_config():
-    return {
-        "host": os.environ.get("REDIS_HOST", "localhost"),
-        "port": int(os.environ.get("REDIS_PORT", "6379")),
-    }
-
-
-def schedule_csv(csv_path, namespace):
-    box = Meesee(namespace=namespace, redis_config=get_redis_config())
+def schedule_csv(csv_path, namespace, redis_config):
+    box = Meesee(namespace=namespace, redis_config=redis_config)
 
     @box.produce(queue="tasks")
     def stream_csv_rows(path):
@@ -30,20 +24,18 @@ def schedule_csv(csv_path, namespace):
     stream_csv_rows(csv_path)
 
 
-def parse_args():
-    default_csv = os.path.join(os.path.dirname(os.path.abspath(__file__)), "tasks.csv")
-    parser = argparse.ArgumentParser(description="Scheduler node: streams CSV rows as tasks to Redis.")
-    parser.add_argument("--input", default=default_csv, help="Path to input CSV file")
-    parser.add_argument(
-        "--namespace",
-        default=os.environ.get("MEESEE_NAMESPACE", "csv_pipeline"),
-        help="Meesee Redis namespace",
-    )
-    return parser.parse_args()
-
-
 if __name__ == "__main__":
-    args = parse_args()
-    print(f"Scheduling rows from {args.input} into '{args.namespace}:tasks'...")
-    schedule_csv(args.input, args.namespace)
+    default_csv = os.path.join(os.path.dirname(os.path.abspath(__file__)), "tasks.csv")
+    settipy.set("INPUT_CSV", default_csv, "Path to input CSV file")
+    settipy.set("NAMESPACE", "csv_pipeline", "Meesee Redis namespace")
+    settipy.set("REDIS_HOST", "localhost", "Redis/Valkey hostname")
+    settipy.set_int("REDIS_PORT", 6379, "Redis/Valkey port")
+    settipy.parse()
+
+    redis_cfg = {
+        "host": settipy["REDIS_HOST"],
+        "port": settipy.get_int("REDIS_PORT"),
+    }
+    print(f"Scheduling rows from {settipy['INPUT_CSV']} into '{settipy['NAMESPACE']}:tasks'...")
+    schedule_csv(settipy["INPUT_CSV"], settipy["NAMESPACE"], redis_cfg)
     print("Done scheduling CSV tasks.")

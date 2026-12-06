@@ -1,8 +1,9 @@
-import argparse
 import hashlib
 import json
 import os
 import sys
+
+from settipy import settipy
 
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 if REPO_ROOT not in sys.path:
@@ -10,21 +11,19 @@ if REPO_ROOT not in sys.path:
 
 from meesee import Meesee  # noqa: E402
 
-
-def _resolve_namespace():
-    if "--namespace" in sys.argv:
-        idx = sys.argv.index("--namespace")
-        if idx + 1 < len(sys.argv):
-            return sys.argv[idx + 1]
-    return os.environ.get("MEESEE_NAMESPACE", "csv_pipeline")
-
+settipy.set("NAMESPACE", "csv_pipeline", "Meesee Redis namespace")
+settipy.set("REDIS_HOST", "localhost", "Redis/Valkey hostname")
+settipy.set_int("REDIS_PORT", 6379, "Redis/Valkey port")
+settipy.set_int("WORKERS", 4, "Number of worker processes")
+settipy.set_int("WAIT", 0, "Idle timeout in seconds (0 = run continuously)")
+settipy.parse()
 
 REDIS_CONFIG = {
-    "host": os.environ.get("REDIS_HOST", "localhost"),
-    "port": int(os.environ.get("REDIS_PORT", "6379")),
+    "host": settipy["REDIS_HOST"],
+    "port": settipy.get_int("REDIS_PORT"),
 }
 
-box = Meesee(namespace=_resolve_namespace(), redis_config=REDIS_CONFIG)
+box = Meesee(namespace=settipy["NAMESPACE"], redis_config=REDIS_CONFIG)
 
 
 @box.worker_producer(input_queue="tasks", output_queue="results")
@@ -48,25 +47,11 @@ def process_row(item, worker_id):
     return [result]
 
 
-def parse_args():
-    parser = argparse.ArgumentParser(description="Worker node: processes CSV row tasks and forwards to collector.")
-    parser.add_argument("-w", "--workers", type=int, default=4, help="Number of worker processes")
-    parser.add_argument(
-        "--wait",
-        type=float,
-        default=None,
-        help="Optional idle timeout in seconds (omit to run continuously)",
-    )
-    parser.add_argument(
-        "--namespace",
-        default=os.environ.get("MEESEE_NAMESPACE", "csv_pipeline"),
-        help="Meesee Redis namespace",
-    )
-    return parser.parse_args()
-
-
 if __name__ == "__main__":
-    args = parse_args()
-    os.environ["MEESEE_NAMESPACE"] = args.namespace
-    box.namespace = args.namespace
-    box.push_button(workers=args.workers, wait=args.wait)
+    # Propagate resolved settings into os.environ so spawned/forkserver child workers inherit CLI overrides
+    os.environ["NAMESPACE"] = settipy["NAMESPACE"]
+    os.environ["REDIS_HOST"] = settipy["REDIS_HOST"]
+    os.environ["REDIS_PORT"] = str(settipy.get_int("REDIS_PORT"))
+
+    wait_val = settipy.get_int("WAIT")
+    box.push_button(workers=settipy.get_int("WORKERS"), wait=wait_val if wait_val > 0 else None)

@@ -48,6 +48,7 @@ dev = [
     "pycodestyle>=2.10.0",
     "pyflakes>=3.0.1",
     "mccabe>=0.7.0",
+    "settipy>=1.10.0",
 ]
 build = [
     "build",

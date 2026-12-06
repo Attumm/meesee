@@ -217,7 +217,7 @@ class TestEndToEndCsvPipeline(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as out_dir:
             workers_proc = subprocess.Popen(
-                [sys.executable, workers_script, "--workers", "4", "--wait", "3", "--namespace", self.namespace],
+                [sys.executable, workers_script, "-WORKERS", "4", "-WAIT", "3", "-NAMESPACE", self.namespace],
                 stdout=subprocess.PIPE,
                 stderr=subprocess.STDOUT,
                 text=True,
@@ -226,14 +226,15 @@ class TestEndToEndCsvPipeline(unittest.TestCase):
                 [
                     sys.executable,
                     collector_script,
-                    "--output-dir",
+                    "-OUTPUT_DIR",
                     out_dir,
-                    "--batch-size",
+                    "-BATCH_SIZE",
                     "5",
-                    "--wait",
+                    "-WAIT",
                     "3",
-                    "--stop-when-idle",
-                    "--namespace",
+                    "-STOP_WHEN_IDLE",
+                    "true",
+                    "-NAMESPACE",
                     self.namespace,
                 ],
                 stdout=subprocess.PIPE,
@@ -243,7 +244,7 @@ class TestEndToEndCsvPipeline(unittest.TestCase):
 
             try:
                 sched_res = subprocess.run(
-                    [sys.executable, scheduler_script, "--input", sample_csv, "--namespace", self.namespace],
+                    [sys.executable, scheduler_script, "-INPUT_CSV", sample_csv, "-NAMESPACE", self.namespace],
                     capture_output=True,
                     text=True,
                     timeout=15,
