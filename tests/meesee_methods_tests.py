@@ -1,6 +1,7 @@
 import json
+import time
 import unittest
-from meesee import Meesee, config
+from meesee import Meesee, RedisQueue, config
 import redis
 import uuid
 
@@ -150,6 +151,34 @@ class TestMeesee(unittest.TestCase):
             ],
         )
         self.assertEqual(collect_mixed.__name__, "collect_mixed")
+
+
+class TestRedisSocketTimeoutParity(unittest.TestCase):
+    def setUp(self):
+        self.redis_client = redis.Redis(**config['redis_config'])
+        self.redis_client.delete("test1:blpop_over_5s")
+
+    def tearDown(self):
+        self.redis_client.delete("test1:blpop_over_5s")
+
+    def test_default_socket_timeout_is_none_and_respects_override(self):
+        caller_redis_config = {}
+        q_default = RedisQueue("test1", "socket_check", caller_redis_config)
+        self.assertIsNone(q_default.r.connection_pool.connection_kwargs["socket_timeout"])
+        self.assertEqual(caller_redis_config, {})
+
+        q_custom = RedisQueue("test1", "socket_check", {"socket_timeout": 12})
+        self.assertEqual(q_custom.r.connection_pool.connection_kwargs["socket_timeout"], 12)
+
+    def test_blpop_waits_past_five_seconds_cleanly(self):
+        q = RedisQueue("test1", "blpop_over_5s", {}, timeout=6)
+        start = time.monotonic()
+        items = list(q)
+        elapsed = time.monotonic() - start
+
+        self.assertEqual(items, [])
+        self.assertGreaterEqual(elapsed, 5.8)
+        self.assertLess(elapsed, 8.0)
 
 
 if __name__ == '__main__':
