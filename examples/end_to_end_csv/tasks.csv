@@ -1,0 +1,13 @@
+task_id,customer,amount,currency
+1001,Acme Corp,250.50,EUR
+1002,Globex Inc,1200.00,USD
+1003,Initech,89.99,EUR
+1004,Umbrella Co,4320.75,GBP
+1005,Stark Industries,980.00,USD
+1006,Wayne Enterprises,1540.25,USD
+1007,Soylent Corp,64.10,EUR
+1008,Cyberdyne Systems,3100.00,USD
+1009,Hooli,415.80,EUR
+1010,Massive Dynamic,775.40,GBP
+1011,Aperture Science,199.95,USD
+1012,Tyrell Corp,2890.00,EUR
