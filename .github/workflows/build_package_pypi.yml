@@ -35,7 +35,7 @@ jobs:
       run: |
         python -m pycodestyle --ignore=E501 meesee.py examples tests
         python -m pyflakes meesee.py examples tests
-        source scripts/lib/checks.sh && check_complexity meesee.py examples/*.py tests/*.py
+        source scripts/lib/checks.sh && check_complexity meesee.py examples/*.py examples/end_to_end_csv/*.py tests/*.py
         python -m unittest discover tests/ -p "*test*.py"
 
     - name: Build package

@@ -9,4 +9,5 @@ dist
 .coverage
 .coverage.*
 htmlcov
+examples/end_to_end_csv/output
 *.*.sw*

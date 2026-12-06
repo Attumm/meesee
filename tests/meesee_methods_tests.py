@@ -1,4 +1,10 @@
+import csv
+import glob
 import json
+import os
+import subprocess
+import sys
+import tempfile
 import time
 import unittest
 from meesee import Meesee, RedisQueue, config
@@ -179,6 +185,100 @@ class TestRedisSocketTimeoutParity(unittest.TestCase):
         self.assertEqual(items, [])
         self.assertGreaterEqual(elapsed, 5.8)
         self.assertLess(elapsed, 8.0)
+
+
+class TestEndToEndCsvPipeline(unittest.TestCase):
+    def setUp(self):
+        self.namespace = "test_e2e_csv"
+        self.redis_client = redis.Redis(**config['redis_config'])
+        self._clean()
+
+    def tearDown(self):
+        self._clean()
+
+    def _clean(self):
+        for key in self.redis_client.scan_iter(f"{self.namespace}:*"):
+            self.redis_client.delete(key)
+
+    def test_scheduler_workers_collector_end_to_end_csv_pipeline(self):
+        repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        example_dir = os.path.join(repo_root, "examples", "end_to_end_csv")
+        scheduler_script = os.path.join(example_dir, "scheduler.py")
+        workers_script = os.path.join(example_dir, "workers.py")
+        collector_script = os.path.join(example_dir, "collector.py")
+        sample_csv = os.path.join(example_dir, "tasks.csv")
+
+        for path in (scheduler_script, workers_script, collector_script, sample_csv):
+            self.assertTrue(os.path.isfile(path), f"Missing example file: {path}")
+
+        with open(sample_csv, mode="r", encoding="utf-8", newline="") as fh:
+            expected_rows = list(csv.DictReader(fh))
+        self.assertGreaterEqual(len(expected_rows), 10)
+
+        with tempfile.TemporaryDirectory() as out_dir:
+            workers_proc = subprocess.Popen(
+                [sys.executable, workers_script, "-WORKERS", "4", "-WAIT", "3", "-NAMESPACE", self.namespace],
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                text=True,
+            )
+            collector_proc = subprocess.Popen(
+                [
+                    sys.executable,
+                    collector_script,
+                    "-OUTPUT_DIR",
+                    out_dir,
+                    "-BATCH_SIZE",
+                    "5",
+                    "-WAIT",
+                    "3",
+                    "-STOP_WHEN_IDLE",
+                    "true",
+                    "-NAMESPACE",
+                    self.namespace,
+                ],
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                text=True,
+            )
+
+            try:
+                sched_res = subprocess.run(
+                    [sys.executable, scheduler_script, "-INPUT_CSV", sample_csv, "-NAMESPACE", self.namespace],
+                    capture_output=True,
+                    text=True,
+                    timeout=15,
+                )
+                self.assertEqual(sched_res.returncode, 0, sched_res.stdout + sched_res.stderr)
+
+                workers_out, _ = workers_proc.communicate(timeout=20)
+                collector_out, _ = collector_proc.communicate(timeout=20)
+                self.assertEqual(workers_proc.returncode, 0, workers_out)
+                self.assertEqual(collector_proc.returncode, 0, collector_out)
+            finally:
+                for proc in (workers_proc, collector_proc):
+                    if proc.poll() is None:
+                        proc.kill()
+                        proc.wait()
+
+            batch_files = sorted(glob.glob(os.path.join(out_dir, "results_batch_*.csv")))
+            expected_file_count = (len(expected_rows) + 4) // 5
+            self.assertEqual(len(batch_files), expected_file_count)
+
+            collected_rows = []
+            for batch_file in batch_files:
+                with open(batch_file, mode="r", encoding="utf-8", newline="") as fh:
+                    rows = list(csv.DictReader(fh))
+                    self.assertGreater(len(rows), 0)
+                    self.assertLessEqual(len(rows), 5)
+                    collected_rows.extend(rows)
+
+            self.assertEqual(len(collected_rows), len(expected_rows))
+            self.assertEqual(
+                sorted(r["task_id"] for r in collected_rows),
+                sorted(r["task_id"] for r in expected_rows),
+            )
+            self.assertTrue(all(r.get("checksum") and r.get("worker_id") for r in collected_rows))
 
 
 if __name__ == '__main__':
