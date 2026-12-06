@@ -24,7 +24,7 @@ class RedisQueue:
         # redis_config.setdefault('socket_keepalive', True)
         # Ping check if connection is alive
         # redis_config.setdefault('health_check_interval', 30)
-        self.r = redis.Redis(**redis_config)
+        self.r = redis.Redis(**{"socket_timeout": None, **redis_config})
         self.key = key
         self.namespace = namespace
         self.maxsize = maxsize
