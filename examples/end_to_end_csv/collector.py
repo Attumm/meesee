@@ -21,28 +21,6 @@ RESULT_FIELDS = [
     "status",
 ]
 
-DEFAULT_OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "output")
-settipy.set("OUTPUT_DIR", DEFAULT_OUT, "Directory for output CSV batch files")
-settipy.set_int("BATCH_SIZE", 5, "Maximum rows per output CSV file")
-settipy.set_int("WAIT", 5, "Seconds to wait before flushing a partial batch")
-settipy.set_bool("STOP_WHEN_IDLE", False, "Exit once an empty batch occurs after WAIT seconds")
-settipy.set("NAMESPACE", "csv_pipeline", "Meesee Redis namespace")
-settipy.set("REDIS_HOST", "localhost", "Redis/Valkey hostname")
-settipy.set_int("REDIS_PORT", 6379, "Redis/Valkey port")
-settipy.parse()
-
-REDIS_CONFIG = {
-    "host": settipy["REDIS_HOST"],
-    "port": settipy.get_int("REDIS_PORT"),
-}
-
-box = Meesee(namespace=settipy["NAMESPACE"], redis_config=REDIS_CONFIG)
-
-
-@box.collector(wait=settipy.get_int("WAIT"), until=settipy.get_int("BATCH_SIZE"), queue="results")
-def collect_batch(items):
-    return items
-
 
 def write_batch_csv(items, output_dir, batch_num):
     os.makedirs(output_dir, exist_ok=True)
@@ -54,11 +32,15 @@ def write_batch_csv(items, output_dir, batch_num):
     return out_path
 
 
-if __name__ == "__main__":
-    output_dir = settipy["OUTPUT_DIR"]
-    stop_when_idle = settipy.get_bool("STOP_WHEN_IDLE")
+def run_collector(output_dir, batch_size, wait_seconds, namespace, redis_config, stop_when_idle=False):
+    box = Meesee(namespace=namespace, redis_config=redis_config)
+
+    @box.collector(wait=wait_seconds, until=batch_size, queue="results")
+    def collect_batch(items):
+        return items
+
     batch_num = 1
-    print(f"Collector listening on '{settipy['NAMESPACE']}:results'...")
+    print(f"Collector listening on '{namespace}:results' (batch_size={batch_size}, wait={wait_seconds}s)...")
     try:
         while True:
             items = collect_batch()
@@ -71,3 +53,28 @@ if __name__ == "__main__":
                 break
     except KeyboardInterrupt:
         print("Collector stopped.")
+
+
+if __name__ == "__main__":
+    default_out = os.path.join(os.path.dirname(os.path.abspath(__file__)), "output")
+    settipy.set("OUTPUT_DIR", default_out, "Directory for output CSV batch files")
+    settipy.set_int("BATCH_SIZE", 5, "Maximum rows per output CSV file")
+    settipy.set_int("WAIT", 5, "Seconds to wait before flushing a partial batch")
+    settipy.set_bool("STOP_WHEN_IDLE", False, "Exit once an empty batch occurs after WAIT seconds")
+    settipy.set("NAMESPACE", "csv_pipeline", "Meesee Redis namespace")
+    settipy.set("REDIS_HOST", "localhost", "Redis/Valkey hostname")
+    settipy.set_int("REDIS_PORT", 6379, "Redis/Valkey port")
+    settipy.parse()
+
+    redis_cfg = {
+        "host": settipy["REDIS_HOST"],
+        "port": settipy.get_int("REDIS_PORT"),
+    }
+    run_collector(
+        output_dir=settipy["OUTPUT_DIR"],
+        batch_size=settipy.get_int("BATCH_SIZE"),
+        wait_seconds=settipy.get_int("WAIT"),
+        namespace=settipy["NAMESPACE"],
+        redis_config=redis_cfg,
+        stop_when_idle=settipy.get_bool("STOP_WHEN_IDLE"),
+    )
