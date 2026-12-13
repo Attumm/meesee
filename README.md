@@ -38,7 +38,8 @@ Rather than running user-space heartbeats, gossip queues, or visibility-timeout 
 
 
 ## Examples
-How to [Examples](https://github.com/Attumm/meesee/tree/main/examples).
+- Browse all [Examples](https://github.com/Attumm/meesee/tree/main/examples).
+- Full multi-node setup (`Scheduler -> Workers -> Collector` streaming CSV rows into batched result files): [`examples/end_to_end_csv/`](https://github.com/Attumm/meesee/tree/main/examples/end_to_end_csv).
 
 Create my_func that will 
 1. print starting message.
